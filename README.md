@@ -13,6 +13,8 @@ GPS 轨迹、飞机姿态与摇杆；Gyro 频谱和同步视频也能在同一�
 
 解码逻辑基于 iNavFlight/blackbox-tools v9.0.0。项目以 GPL-3.0 授权。
 
+<img width="1919" height="1010" alt="image" src="https://github.com/user-attachments/assets/31dded3b-295a-4c40-9965-d3150b3a38c7" />
+
 ## 直接运行网页版
 
 克隆/下载整个仓库后，用近期版本 Chrome、Edge 或 Firefox 打开根目录 `index.html`。
@@ -123,6 +125,8 @@ intuitive playback, zoom and export controls. Logs are processed locally and nev
 uploaded. CSV/GPX export and a portable Windows x64 build are available.
 
 Decoder logic is based on iNavFlight/blackbox-tools v9.0.0. Licensed under GPL-3.0.
+
+<img width="1919" height="1010" alt="image" src="https://github.com/user-attachments/assets/ef776e0c-0d79-41be-943b-a541d23bb5c6" />
 
 ### Run the web app
 
