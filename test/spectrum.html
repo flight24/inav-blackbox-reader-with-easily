@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Spectrum tests</title></head>
+<body><pre id="output"></pre>
+<script src="../js/spectrum.js"></script>
+<script>
+"use strict";
+var passed = 0, failed = 0;
+function check(ok, label) {
+    document.getElementById("output").textContent += (ok ? "PASS " : "FAIL ") + label + "\n";
+    if (ok) passed++; else failed++;
+}
+var times = Array.from({length:8192}, function (_, i) { return i * 1000; });
+var values = times.map(function (t) { return 20 + Math.sin(2 * Math.PI * 110 * t / 1e6); });
+var result = InavSpectrum.analyse(times, values, 0, 8191000);
+check(result && Math.abs(result.peakHz - 110) <= result.resolution, "110 Hz peak with DC offset");
+check(result.sampleRate === 1000, "sample rate from timestamps");
+check(result.power.length === 1025, "2048-point FFT");
+check(result.segments > 1, "multiple averaged windows");
+check(InavSpectrum.analyse(times, values, 0, 20000) === null, "short window");
+check(InavSpectrum.analyse([], [], 0, 1000000) === null, "empty input");
+var invalid = values.map(function () { return NaN; });
+check(InavSpectrum.analyse(times, invalid, 0, 8191000) === null, "invalid samples");
+var constant = InavSpectrum.analyse(times, values.map(function () { return 20; }), 0, 8191000);
+check(constant && Array.from(constant.power).every(function (p) { return p === 0; }), "DC removal");
+var second = times.map(function(t) { return 10000 * Math.sin(2*Math.PI*220*t/1e6); });
+var mixed = InavSpectrum.analyseAll(times, [values, second, invalid], 0, 8191000);
+check(mixed && mixed.fields === 2, "all fields skips invalid series");
+check(mixed.power[Math.round(110/mixed.resolution)] > .9 && mixed.power[Math.round(220/mixed.resolution)] > .9,
+    "normalized overlay retains frequencies with different amplitudes");
+var gapTimes = times.map(function(t,i) { return t + Math.floor(i/180)*12000; });
+check(!!InavSpectrum.analyse(gapTimes, values, 0, gapTimes[gapTimes.length-1]),
+    "dropped-frame gaps use shorter continuous runs");
+check(!!InavSpectrum.analyse(times.slice(0,64), values.slice(0,64), 0, 64000),
+    "exactly 64 samples accepted");
+document.getElementById("output").textContent += "TOTAL " + passed + " passed, " + failed + " failed";
+</script></body></html>

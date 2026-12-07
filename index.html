@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html class="isINAV" lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+    <title>INAV Blackbox Explorer</title>
+    <link rel="icon" href="assets/app-icon.ico?v=flight24">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="INAV blackbox flight log viewer with charts, GPS map, video sync and CSV/GPX export. Decoder ported from iNavFlight/blackbox-tools v9.0.0.">
+    <meta name="keywords" content="INAV, Blackbox, flight log, log analysis, FPV, quadcopter, fixed wing">
+    <link rel="stylesheet" href="css/style.css?v=20261205-spectrum-150">
+</head>
+<body>
+
+    <!-- 背景图（无视频时显示，毛玻璃质感） -->
+    <div class="app-backdrop" id="app-backdrop" aria-hidden="true"></div>
+
+    <!-- ==================== 欢迎页 ==================== -->
+    <div class="welcome-pane" id="welcome-pane">
+        <div class="container">
+            <div class="jumbotron">
+                <div class="welcome-brand">
+                    <div class="welcome-brand-logo">
+                        <img src="assets/app-icon.png?v=flight24" width="64" height="64" alt="INAV Blackbox Explorer">
+                    </div>
+                    <h1>INAV Blackbox Explorer</h1>
+                    <p data-i18n="app.subtitle">INAV 黑匣子飞行日志分析工具</p>
+                </div>
+                <p class="welcome-desc" data-i18n="welcome.desc1">本工具用于查看和分析 INAV 固件黑匣子功能记录的飞行日志（.TXT / .BBL / .BFL / .LOG）。</p>
+                <p class="welcome-desc" data-i18n-html="welcome.desc2">解码方法移植自官方 <a href="https://github.com/iNavFlight/blackbox-tools" target="_blank" rel="noopener noreferrer">iNavFlight/blackbox-tools v9.0.0</a>（blackbox_decode）。</p>
+                <span class="btn btn-primary btn-lg btn-file" data-i18n-title="welcome.open" title="打开日志或视频文件">
+                    <span data-i18n="welcome.open">打开日志/视频</span>
+                    <input type="file" class="file-open" accept=".bbl,.txt,.bfl,.log,.avi,.mov,.mp4,.mpeg,.webm,.mkv" multiple />
+                </span>
+                <div class="welcome-drop-hint" data-i18n="welcome.dropHint">也可以把日志文件直接拖放到本窗口</div>
+                <div class="welcome-settings">
+                    <button type="button" class="btn btn-default open-settings" data-i18n-title="common.tooltip.settings">
+                        <span class="glyphicon">&#9881;</span> <span data-i18n="common.settings">设置</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="container">
+            <div class="row">
+                <div class="col-sm-4">
+                    <div class="panel panel-default">
+                        <div class="panel-heading" data-i18n="welcome.panel1.title">黑匣子简介</div>
+                        <div class="panel-body">
+                            <p data-i18n-html="welcome.panel1.p1">黑匣子功能内置于 <a href="https://github.com/iNavFlight/inav" target="_blank" rel="noopener noreferrer">INAV 固件</a>，
+                            支持在大多数现代飞控（Matek、SpeedyBee、HAKRC 等 F4/F7/H7 飞控）上使用，用于记录飞行过程中的传感器与导航数据。</p>
+                            <p data-i18n-html="welcome.panel1.p2">要了解如何开启黑匣子记录，请阅读
+                            <a href="https://github.com/iNavFlight/inav/blob/master/docs/Blackbox.md" target="_blank" rel="noopener noreferrer">INAV 黑匣子文档</a>。</p>
+                            <p data-i18n-html="welcome.panel1.p3">本阅读器的解码逻辑参考官方
+                            <a href="https://github.com/iNavFlight/blackbox-tools/blob/master/Readme.md" target="_blank" rel="noopener noreferrer">blackbox-tools 文档</a>。</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="panel panel-default">
+                        <div class="panel-heading" data-i18n="welcome.panel2.title">调参入门</div>
+                        <div class="panel-body">
+                            <p data-i18n="welcome.panel2.p1">黑匣子可以直观展示飞行的各项性能数据，帮助你调整 PID、滤波等参数，分析 GPS 导航与返航行为。</p>
+                            <p data-i18n="welcome.panel2.p2">一些参考资源：</p>
+                            <ul>
+                                <li><a href="https://github.com/iNavFlight/inav/blob/master/docs/PID%20tuning.md" target="_blank" rel="noopener noreferrer" data-i18n="welcome.panel2.li1">INAV PID 调参文档</a></li>
+                                <li><a href="https://github.com/iNavFlight/inav/blob/master/docs/Blackbox.md" target="_blank" rel="noopener noreferrer" data-i18n="welcome.panel2.li2">Blackbox 使用说明</a></li>
+                                <li><a href="https://www.rcgroups.com/forums/showthread.php?t=2386267" target="_blank" rel="noopener noreferrer" data-i18n="welcome.panel2.li3">Blackbox 日志分析求助帖（RCGroups）</a></li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="panel panel-default">
+                        <div class="panel-heading" data-i18n="welcome.panel3.title">其他工具</div>
+                        <div class="panel-body">
+                            <p data-i18n-html="welcome.panel3.p1">如果需要用 Matlab 等数学软件分析日志，可以使用官方的
+                            <a href="https://github.com/iNavFlight/blackbox-tools/" target="_blank" rel="noopener noreferrer">blackbox_decode</a>
+                            命令行工具把日志转换为 CSV 文件。</p>
+                            <p data-i18n="welcome.panel3.p2">本阅读器也可直接导出 CSV（主帧+慢速帧合并，官方格式）与 GPX（GPS 轨迹，可用 Google Earth 打开）。</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-sm-4">
+                    <div class="panel panel-default">
+                        <div class="panel-heading" data-i18n="welcome.panel4.title">版本</div>
+                        <div class="panel-body">
+                            <p>
+                                <span id="viewer-version">v1.0.0</span>
+                            </p>
+                            <p>by flight24</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 导航栏 ==================== -->
+    <nav class="navbar navbar-inverse navbar-static-top hiddenElement" id="navbar" role="navigation">
+        <div class="container-fluid header-pane">
+            <div class="navbar-header">
+                <div class="navbar-logo">
+                    <div class="navbar-brand-group">
+                        <img src="assets/app-icon.png?v=flight24" width="22" height="22" alt="INAV Blackbox Explorer">
+                        <span class="navbar-title">Blackbox&nbsp;Explorer&nbsp;<small>INAV</small></span>
+                    </div>
+                    <a class="navbar-brand log-filename" id="log-filename" href="#"></a>
+                </div>
+            </div>
+            <div class="navbar-collapse">
+                <div class="navbar-form navbar-right" role="form">
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-default btn-new-window" data-i18n="nav.newWindow" data-i18n-tooltip="nav.newWindow.tip" data-tooltip="在新窗口打开日志查看器">新建窗口</button>
+                        <button type="button" class="btn btn-primary" id="btn-export-csv" data-i18n="nav.exportCsv" data-i18n-tooltip="nav.exportCsv.tip" data-tooltip="把当前图表数据导出为 CSV 文件（官方 blackbox_decode 格式）">导出 CSV...</button>
+                        <button type="button" class="btn btn-primary" id="btn-export-gpx" data-i18n="nav.exportGpx" data-i18n-tooltip="nav.exportGpx.tip" data-tooltip="把飞行轨迹导出为 GPX 文件">导出 GPX...</button>
+                        <span class="btn btn-primary btn-file" data-i18n-tooltip="nav.open.tip" data-tooltip="打开另一个日志或视频文件">
+                            <span data-i18n="nav.open">打开日志/视频</span>
+                            <input type="file" class="file-open" accept=".bbl,.txt,.bfl,.log,.avi,.mov,.mp4,.mpeg,.webm,.mkv" multiple />
+                        </span>
+                    </div>
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-nobg open-settings" id="btn-settings" data-i18n-tooltip="common.tooltip.settings" data-tooltip="语言与速度单位设置">
+                            <span class="glyphicon">&#9881;</span>
+                        </button>
+                        <button type="button" class="btn btn-nobg" id="btn-help" data-i18n-tooltip="nav.help" data-tooltip="显示快捷键帮助">
+                            <span class="glyphicon">?</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- ==================== 主面板 ==================== -->
+    <div class="container-fluid main-pane hiddenElement" id="main-pane">
+        <ul class="video-top-controls list-unstyled">
+            <li class="log-view-panel">
+                <h4 data-i18n="ctrl.view">视图</h4>
+                <div class="btn-group" role="group">
+                    <button type="button" class="btn btn-default" id="btn-view-header" data-i18n-tooltip="btn.header.tip" data-tooltip="查看日志头 (H)"><span class="glyphicon">i</span> <span data-i18n="btn.header">日志头</span></button>
+                    <button type="button" class="btn btn-default" id="btn-view-table" data-i18n-tooltip="btn.table.tip" data-tooltip="显示/隐藏数值表 (T)"><span class="glyphicon">&#9776;</span> <span data-i18n="btn.table">数值表</span></button>
+                </div>
+            </li>
+            <li class="log-overlay-panel">
+                <h4 data-i18n="ctrl.overlay">叠加</h4>
+                <div class="btn-group" role="group">
+                    <button type="button" class="btn btn-default" id="btn-view-video" data-i18n-tooltip="btn.video.tip" data-tooltip="显示/隐藏视频"><span class="glyphicon">&#9654;</span> <span data-i18n="btn.video">视频</span></button>
+                    <button type="button" class="btn btn-default" id="btn-view-craft" data-i18n-tooltip="btn.craft.tip" data-tooltip="显示/隐藏飞机姿态"><span class="glyphicon">&#9992;</span> <span data-i18n="btn.craft">姿态</span></button>
+                    <button type="button" class="btn btn-default" id="btn-view-sticks" data-i18n-tooltip="btn.sticks.tip" data-tooltip="显示/隐藏摇杆"><span class="glyphicon">&#9823;</span> <span data-i18n="btn.sticks">摇杆</span></button>
+                    <button type="button" class="btn btn-default" id="btn-view-map" data-i18n-tooltip="btn.map.tip" data-tooltip="显示/隐藏 GPS 地图"><span class="glyphicon">&#9906;</span> <span data-i18n="btn.map">地图</span></button>
+                    <button type="button" class="btn btn-default" id="btn-view-spectrum" aria-pressed="false"><span aria-hidden="true">▥</span> <span data-i18n="btn.spectrum">频谱</span></button>
+                </div>
+            </li>
+            <li class="log-playback-panel">
+                <h4 data-i18n="ctrl.playback">播放</h4>
+                <div class="btn-group" role="group">
+                    <button type="button" class="btn btn-default" id="btn-video-jump-start" data-i18n="btn.videoStart" data-i18n-tooltip="btn.videoStart.tip" data-tooltip="跳到视频开头">视频首</button>
+                    <button type="button" class="btn btn-default" id="btn-jump-start" data-i18n-tooltip="btn.jumpStart.tip" data-tooltip="跳到日志开头"><span class="glyphicon">&#9198;</span></button>
+                    <button type="button" class="btn btn-default" id="btn-step-back" data-i18n-tooltip="btn.stepBack.tip" data-tooltip="后退一帧"><span class="glyphicon">&#9194;</span></button>
+                    <button type="button" class="btn btn-default" id="btn-play-pause" data-i18n-tooltip="btn.playPause.tip" data-tooltip="播放/暂停 (空格)">
+                        <span class="glyphicon icon-play">&#9654;</span><span class="glyphicon icon-pause hiddenElement">&#10074;&#10074;</span>
+                    </button>
+                    <button type="button" class="btn btn-default" id="btn-step-forward" data-i18n-tooltip="btn.stepForward.tip" data-tooltip="前进一帧"><span class="glyphicon">&#9193;</span></button>
+                    <button type="button" class="btn btn-default" id="btn-jump-end" data-i18n-tooltip="btn.jumpEnd.tip" data-tooltip="跳到日志结尾"><span class="glyphicon">&#9197;</span></button>
+                    <button type="button" class="btn btn-default" id="btn-video-jump-end" data-i18n="btn.videoEnd" data-i18n-tooltip="btn.videoEnd.tip" data-tooltip="跳到视频结尾">视频尾</button>
+                </div>
+            </li>
+            <li class="log-playback-rate-panel">
+                <h4 data-i18n="ctrl.speed">速度</h4>
+                <div class="form-inline">
+                    <div class="dropdown">
+                        <button type="button" class="btn btn-default" id="playback-rate-button"><span id="playback-rate-label">1x</span> <span class="caret"></span></button>
+                        <div class="dropdown-menu" id="playback-rate-menu"></div>
+                    </div>
+                </div>
+            </li>
+            <li class="log-chart-zoom-panel">
+                <h4 data-i18n="ctrl.zoom">缩放</h4>
+                <div class="form-inline">
+                    <div class="dropdown">
+                        <button type="button" class="btn btn-default" id="zoom-button"><span data-i18n="btn.zoomDefault">缩放</span> <span class="caret"></span></button>
+                        <div class="dropdown-menu" id="zoom-menu-list"></div>
+                    </div>
+                </div>
+            </li>
+            <li class="log-chart-time-panel">
+                <h4 data-i18n="ctrl.time">时间</h4>
+                <div class="form-inline">
+                    <div class="form-group">
+                        <input type="text" class="form-control" id="graph-time-input" value="" size="10" data-i18n-placeholder="input.time.placeholder" data-i18n-tooltip="input.time.tip" placeholder="mm:ss" data-tooltip="输入时间后回车跳转">
+                    </div>
+                </div>
+            </li>
+            <li class="log-sync-panel">
+                <h4 data-i18n="ctrl.sync">日志同步</h4>
+                <div class="form-inline">
+                    <div class="btn-group" role="group">
+                        <button type="button" class="btn btn-default" id="btn-sync-back" data-i18n-tooltip="btn.syncBack.tip" data-tooltip="日志向前移动 1 秒"><span class="glyphicon">&#9194;</span></button>
+                        <button type="button" class="btn btn-default" id="btn-sync-here" data-i18n="btn.syncHere" data-i18n-tooltip="btn.syncHere.tip" data-tooltip="把日志起点对齐到当前视频帧">日志起点对齐</button>
+                        <button type="button" class="btn btn-default" id="btn-sync-forward" data-i18n-tooltip="btn.syncForward.tip" data-tooltip="日志向后移动 1 秒"><span class="glyphicon">&#9193;</span></button>
+                    </div>
+                    <input type="text" class="form-control" id="video-offset-input" value="+0.0" size="7" data-i18n-tooltip="input.videoOffset.tip" data-tooltip="视频相对日志的时间偏移（秒）">
+                </div>
+            </li>
+        </ul>
+
+        <div class="graph-row" id="graph-row">
+            <div class="log-graph" id="log-graph">
+                <video id="video-overlay" style="display:none"></video>
+                <canvas id="graphCanvas"></canvas>
+                <canvas id="craftCanvas" style="display:none" class="overlay-canvas overlay-craft"></canvas>
+                <canvas id="stickCanvas" style="display:none" class="overlay-canvas overlay-sticks"></canvas>
+                <canvas id="mapCanvas" style="display:none" class="overlay-canvas overlay-map"></canvas>
+                <section id="spectrum-panel" hidden>
+                    <div class="spectrum-toolbar"><select id="spectrum-field" aria-label="分析字段"></select><select id="spectrum-filters" aria-label="滤波器标记">
+                        <option value="all" data-i18n="spectrum.filters.all">显示全部滤波器</option>
+                        <option value="gyro" data-i18n="spectrum.filters.gyro">只显示 Gyro 滤波</option>
+                        <option value="dterm" data-i18n="spectrum.filters.dterm">只显示 D-Term 滤波</option>
+                        <option value="yaw" data-i18n="spectrum.filters.yaw">只显示 Yaw 滤波</option>
+                        <option value="none" data-i18n="spectrum.filters.none">隐藏全部滤波器</option>
+                        <option value="auto" data-i18n="spectrum.filters.auto">自动</option>
+                    </select></div>
+                    <canvas id="spectrumCanvas"></canvas>
+                </section>
+                <div class="mouse-notification" id="mouse-notification"></div>
+            </div>
+            <div class="log-graph-config">
+                <h2 id="legend_title" data-i18n="legend.title">图例</h2>
+                <div class="log-index" id="log-index"></div>
+                <div class="log-graph-legend" id="log-graph-legend"></div>
+                <div class="btn-group override-button-group" role="group">
+                    <button type="button" class="btn btn-nobg active" id="btn-toggle-smoothing" data-i18n-title="btn.smoothing" title="平滑 On/Off">
+                        <svg width="20" height="20" viewBox="0 0 8.467 8.467">
+                            <path fill="none" stroke="#FFF" stroke-linecap="round" stroke-width=".5" d="M0 4.233s2.117 5.292 4.233 0c2.117-5.291 4.234 0 4.234 0"/>
+                            <path fill="none" stroke="#FFF" stroke-linecap="round" stroke-linejoin="round" stroke-width=".265"
+                                d="M0 4.233l1.058 3.97 1.059-2.911 1.058 2.91 1.058-7.144 1.059 4.234L6.35.265l1.058 3.968h1.059"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="btn btn-nobg" id="btn-toggle-grid" data-i18n-title="btn.grid" title="网格 On/Off">
+                        <svg width="20" height="20" viewBox="0 0 8.467 8.467">
+                            <path fill="none" stroke="#FFF" stroke-linecap="round" stroke-width=".5" d="M0 4.233s2.117 5.292 4.233 0c2.117-5.291 4.234 0 4.234 0"/>
+                            <g fill="none" stroke="#FFF" stroke-width=".198">
+                                <path d="M0 3.175h8.467M0 7.408h8.467M0 5.292h8.467M0 1.058h8.467" opacity=".75"/>
+                            </g>
+                        </svg>
+                    </button>
+                    <button type="button" class="btn btn-nobg" id="btn-toggle-fit" data-i18n-title="btn.fit" title="适应屏幕 (F)">
+                        <span class="glyphicon">&#9634;</span>
+                    </button>
+                </div>
+                <button type="button" class="btn btn-default btn-block" id="btn-graph-setup" data-i18n="btn.graphSetup" data-i18n-tooltip="btn.graphSetup.tip" data-tooltip="配置图表与曲线">图表设置</button>
+            </div>
+        </div>
+
+        <div class="log-field-values" id="log-field-values">
+            <a href="#log-field-values"><h4 data-i18n="table.fieldValues">字段值</h4></a>
+            <table class="table table-condensed field-values-table">
+                <thead>
+                    <tr>
+                        <th>&nbsp;</th><th data-i18n="table.raw">原始值</th><th data-i18n="table.decoded">解码值</th>
+                        <th>&nbsp;</th><th data-i18n="table.raw">原始值</th><th data-i18n="table.decoded">解码值</th>
+                    </tr>
+                </thead>
+                <tbody id="field-values-body">
+                </tbody>
+            </table>
+
+            <a href="#log-field-values"><h4 data-i18n="table.stats">统计</h4></a>
+            <table class="table table-condensed" id="stats-table">
+                <caption id="stats-caption" data-i18n="stats.caption">本日志各字段的最小值/最大值/平均值</caption>
+                <thead>
+                    <tr>
+                        <th>&nbsp;</th><th data-i18n="table.min">最小值</th><th data-i18n="table.max">最大值</th><th data-i18n="table.mean">平均值</th>
+                    </tr>
+                </thead>
+                <tbody id="stats-table-body"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ==================== Seekbar ==================== -->
+    <div id="seek-bar-pane" class="log-seek-bar hiddenElement">
+        <canvas id="seekbarCanvas"></canvas>
+        <span id="seekbar-toolbar" class="seekbar-toolbar">
+            <select id="seekbar-field-select" class="form-control" data-i18n-tooltip="seekbar.field.tip" data-tooltip="底部进度条显示的字段"></select>
+        </span>
+    </div>
+
+    <!-- ==================== 状态栏 ==================== -->
+    <div id="status-bar" class="hiddenElement">
+        <div><span class="version" id="status-version">-</span></div>
+        <div><span class="log-cells" id="status-log-cells">-</span></div>
+        <div><span class="looptime" id="status-looptime">-</span></div>
+        <div><span class="lograte" id="status-lograte">-</span></div>
+        <div><span class="actual-lograte" id="status-actual-lograte">-</span></div>
+        <div><span class="flight-mode" id="status-flight-mode">-</span></div>
+        <div><span class="marker-offset" id="status-marker-offset">00:00.000</span></div>
+        <div class="bookmark" id="bookmark-1"><span>1</span></div>
+        <div class="bookmark" id="bookmark-2"><span>2</span></div>
+        <div class="bookmark" id="bookmark-3"><span>3</span></div>
+        <div class="bookmark" id="bookmark-4"><span>4</span></div>
+        <div class="bookmark" id="bookmark-5"><span>5</span></div>
+        <div class="bookmark" id="bookmark-6"><span>6</span></div>
+        <div class="bookmark" id="bookmark-7"><span>7</span></div>
+        <div class="bookmark" id="bookmark-8"><span>8</span></div>
+        <div class="bookmark" id="bookmark-9"><span>9</span></div>
+        <div class="bookmark bookmark-clear" id="bookmark-clear"><span data-i18n="status.clearAll">清除全部</span></div>
+        <div><span class="viewer-version">v1.0.0</span></div>
+    </div>
+
+    <!-- ==================== 日志头对话框 ==================== -->
+    <div class="modal" id="dlg-header" style="display:none">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <button type="button" class="close dlg-close">&times;</button>
+                    <h4 class="modal-title" data-i18n="dlg.header.title">日志头</h4>
+                </div>
+                <div class="modal-body"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 图表设置对话框 ==================== -->
+    <div class="modal" id="dlg-graph-setup" style="display:none">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <button type="button" class="close dlg-close">&times;</button>
+                    <h4 class="modal-title" data-i18n="dlg.graphSetup.title">配置图表</h4>
+                </div>
+                <div class="modal-body">
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-primary" id="btn-add-graph"><span class="glyphicon">+</span> <span data-i18n="dlg.graphSetup.addGraph">添加图</span></button>
+                        <button type="button" class="btn btn-default" id="btn-remove-all-graphs"><span class="glyphicon">&#128465;</span> <span data-i18n="dlg.graphSetup.removeAll">移除所有图</span></button>
+                    </div>
+                    <div id="graph-setup-list" class="graph-setup-list"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" id="btn-graph-setup-cancel" data-i18n="common.cancel">取消</button>
+                    <button type="button" class="btn btn-primary" id="btn-graph-setup-apply" data-i18n="common.apply">应用</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 设置对话框 ==================== -->
+    <div class="modal" id="dlg-settings" style="display:none">
+        <div class="modal-dialog modal-sm">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <button type="button" class="close dlg-close">&times;</button>
+                    <h4 class="modal-title" data-i18n="common.settings">设置</h4>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="settings-language" data-i18n="settings.language">界面语言</label>
+                        <select class="form-control" id="settings-language">
+                            <option value="zh" data-i18n="settings.language.zh">简体中文</option>
+                            <option value="en" data-i18n="settings.language.en">English</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="settings-speed-unit" data-i18n="settings.speedUnit">速度单位</label>
+                        <select class="form-control" id="settings-speed-unit">
+                            <option value="ms" data-i18n="settings.speedUnit.ms">米/秒 (m/s)</option>
+                            <option value="kmh" data-i18n="settings.speedUnit.kmh">公里/小时 (km/h)</option>
+                            <option value="mph" data-i18n="settings.speedUnit.mph">英里/小时 (mph)</option>
+                        </select>
+                    </div>
+                    <p class="settings-hint" data-i18n="settings.hint">设置会保存在本机，下次打开自动生效。</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary dlg-close" data-i18n="common.close">关闭</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/i18n.js?v=20261205-spectrum-250"></script>
+    <script src="js/decoder.js?v=20261205-filter-markers"></script>
+    <script src="js/fielddefs.js?v=20261205-fixed-y"></script>
+    <script src="js/graph.js?v=20261205-smooth-baro-m"></script>
+    <script src="js/spectrum.js?v=20261205-spectrum-150"></script>
+    <script src="js/viewer.js?v=20261205-map-tiles"></script>
+</body>
+</html>

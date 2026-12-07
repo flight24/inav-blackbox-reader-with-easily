@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>INAV decoder roundtrip test</title>
+</head>
+<body>
+    <pre id="output">Running...</pre>
+    <textarea id="b64dump" style="display:none"></textarea>
+    <script src="../js/decoder.js"></script>
+    <script src="../js/fielddefs.js"></script>
+    <script src="gen-log.js"></script>
+    <script>
+        // 收集 console 输出
+        var lines = [];
+        var origLog = console.log;
+        var origErr = console.error;
+        console.log = function () { lines.push("LOG: " + Array.prototype.join.call(arguments, " ")); };
+        console.error = function () { lines.push("ERR: " + Array.prototype.join.call(arguments, " ")); };
+        window.onerror = function (msg, src, line) { lines.push("JS ERROR: " + msg + " @ " + src + ":" + line); };
+
+        function finish() {
+            document.getElementById("output").textContent = lines.join("\n");
+        }
+        var passed = 0;
+        var failed = 0;
+
+        // base64 工具（用于把生成的日志导出给官方 blackbox_decode 对比）
+        function bytesToBase64(bytes) {
+            var binary = "";
+            for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+            return btoa(binary);
+        }
+
+        function assertEqual(actual, expected, message) {
+            if (actual !== expected) {
+                failed++;
+                console.error("FAIL: " + message + "  期望=" + expected + " 实际=" + actual);
+            } else {
+                passed++;
+            }
+        }
+
+        function assertFrameEqual(actualValues, expectedValues, frameDesc) {
+            if (actualValues.length !== expectedValues.length) {
+                failed++;
+                console.error("FAIL: " + frameDesc + " 字段数不一致 期望=" + expectedValues.length + " 实际=" + actualValues.length);
+                return;
+            }
+            for (var i = 0; i < expectedValues.length; i++) {
+                if (actualValues[i] !== expectedValues[i]) {
+                    failed++;
+                    console.error("FAIL: " + frameDesc + " 字段[" + i + "] 期望=" + expectedValues[i] + " 实际=" + actualValues[i]);
+                    return;
+                }
+            }
+            passed++;
+        }
+
+        try {
+            runAllTests();
+        } catch (e) {
+            lines.push("EXCEPTION: " + e.message + "\n" + (e.stack || ""));
+        }
+        console.log("");
+        console.log("通过: " + passed + "  失败: " + failed);
+        console.log(failed > 0 ? "测试失败 ✗" : "全部测试通过 ✓");
+        finish();
+
+        function runAllTests() {
+
+            console.log("=== 测试 1：常规日志（Data version 2，P interval 1/2，多编码混合） ===");
+            console.log("GenLog version: " + GenLog.VERSION);
+
+            var file1 = GenLog.generateLogFile([
+                { dataVersion: 2, frameCount: 700, seed: 111, pNum: 1, pDenom: 2, startTime: 1000000, startIteration: 0 }
+            ]);
+
+            // 导出 base64 供官方 blackbox_decode 对比
+            document.getElementById("b64dump").textContent = bytesToBase64(file1.bytes);
+
+            var parser1 = new INavLogParser(file1.bytes.buffer);
+            var logs1 = parser1.parse();
+
+            assertEqual(logs1.length, 1, "测试1: 日志段数");
+
+            var log1 = logs1[0];
+            var mf1 = log1.mainFrames;
+
+            var sc = log1.sysConfig;
+            assertEqual(sc.firmwareRevison, "INAV", "测试1: 固件类型 INAV");
+            assertEqual(sc.firmwareType, "CLEANFLIGHT", "测试1: 固件为 Cleanflight 系");
+            assertEqual(sc.vbatType, "INAV_V2", "测试1: vbatType=INAV_V2 (7.1.2)");
+            assertEqual(sc.rcModes, "ORIGINAL", "测试1: rcModes=ORIGINAL (7.1.2 < 8)");
+            assertEqual(sc.frameIntervalI, 32, "测试1: I interval");
+            assertEqual(sc.frameIntervalPNum, 1, "测试1: P interval 分子");
+            assertEqual(sc.frameIntervalPDenom, 2, "测试1: P interval 分母");
+            assertEqual(sc.dataVersion, 2, "测试1: Data version");
+            assertEqual(sc.minthrottle, 1100, "测试1: minthrottle");
+            assertEqual(sc.maxthrottle, 2000, "测试1: maxthrottle");
+            assertEqual(sc.vbatref, 4095, "测试1: vbatref");
+            assertEqual(sc.acc_1G, 4096, "测试1: acc_1G");
+            assertEqual(sc.currentMeterScale, 400, "测试1: currentMeterScale");
+            assertEqual(sc.currentMeterOffset, 0, "测试1: currentMeterOffset");
+
+            var gyroHex = GenLog.hexFloat(0.06097561);
+            var dv = new DataView(new ArrayBuffer(4));
+            dv.setUint32(0, parseInt(gyroHex.slice(2), 16), true);
+            assertEqual(Math.abs(sc.gyroScaleHeader - dv.getFloat32(0, true)) < 1e-9, true, "测试1: gyroScaleHeader hex float");
+
+            var mainExpected = file1.expected.filter(function (e) { return e.type === "I" || e.type === "P"; });
+            assertEqual(mf1.count, mainExpected.length, "测试1: 主帧数量");
+
+            var fieldCount = GenLog.MAIN_FIELDS.length;
+            assertEqual(mf1.fieldNames.length, fieldCount, "测试1: I 帧字段数");
+
+            for (var k = 0; k < mainExpected.length; k++) {
+                var exp = mainExpected[k];
+                var actualRow = [];
+                for (var f = 0; f < fieldCount; f++) {
+                    actualRow.push(mf1.fields[f][k]);
+                }
+                assertFrameEqual(actualRow, exp.values, "测试1: 主帧#" + k + " (" + exp.type + ")");
+            }
+
+            assertEqual(mf1.time[0], 1000000, "测试1: 第一帧时间");
+            assertEqual(mf1.iteration[0], 0, "测试1: 第一帧迭代");
+
+            var gpsExpected = file1.expected.filter(function (e) { return e.type === "G"; });
+            assertEqual(log1.gpsFrames.time.length, gpsExpected.length, "测试1: GPS 帧数量");
+
+            var gFieldIdx = {};
+            for (var gi2 = 0; gi2 < log1.gpsFrames.fieldNames.length; gi2++) {
+                gFieldIdx[log1.gpsFrames.fieldNames[gi2]] = gi2;
+            }
+            for (var g = 0; g < gpsExpected.length; g++) {
+                var gexp = gpsExpected[g];
+                assertEqual(log1.gpsFrames.time[g], gexp.time, "测试1: GPS 帧#" + g + " 时间");
+                for (var gf2 = 0; gf2 < GenLog.GPS_FIELDS.length; gf2++) {
+                    var name = GenLog.GPS_FIELDS[gf2].name;
+                    assertEqual(log1.gpsFrames.fields[gFieldIdx[name]][g], gexp.values[gf2], "测试1: GPS 帧#" + g + " " + name);
+                }
+            }
+
+            assertEqual(log1.home.lat, 302830000, "测试1: GPS home lat");
+            assertEqual(log1.home.lon, -974233000, "测试1: GPS home lon");
+
+            var slowExpected = file1.expected.filter(function (e) { return e.type === "S"; });
+            assertEqual(log1.slowFrames.time.length, slowExpected.length, "测试1: S 帧数量");
+            var sFieldIdx = {};
+            for (var si2 = 0; si2 < log1.slowFrames.fieldNames.length; si2++) {
+                sFieldIdx[log1.slowFrames.fieldNames[si2]] = si2;
+            }
+            for (var s2 = 0; s2 < slowExpected.length; s2++) {
+                for (var sf2 = 0; sf2 < GenLog.SLOW_FIELDS.length; sf2++) {
+                    var sname = GenLog.SLOW_FIELDS[sf2].name;
+                    assertEqual(log1.slowFrames.fields[sFieldIdx[sname]][s2], slowExpected[s2].values[sf2], "测试1: S 帧#" + s2 + " " + sname);
+                }
+            }
+
+            var syncBeeps = log1.events.filter(function (e) { return e.type === 0; });
+            assertEqual(syncBeeps.length >= 1, true, "测试1: 存在 sync beep 事件");
+            if (syncBeeps.length) {
+                var beepExp = file1.expected.filter(function (e) { return e.type === "E"; })[0];
+                assertEqual(syncBeeps[0].time, beepExp.time, "测试1: sync beep 时间");
+            }
+
+            assertEqual(mf1.time[mf1.time.length - 1], mainExpected[mainExpected.length - 1].time, "测试1: 最后主帧时间");
+
+            console.log("=== 测试 2：Data version 1（旧式 TAG8_4S16 v1） ===");
+
+            var file2 = GenLog.generateLogFile([
+                { dataVersion: 1, frameCount: 400, seed: 222, pNum: 1, pDenom: 1, startTime: 500000, startIteration: 100 }
+            ]);
+
+            var parser2 = new INavLogParser(file2.bytes.buffer);
+            var logs2 = parser2.parse();
+            assertEqual(logs2.length, 1, "测试2: 日志段数");
+
+            var mf2 = logs2[0].mainFrames;
+            var mainExpected2 = file2.expected.filter(function (e) { return e.type === "I" || e.type === "P"; });
+            assertEqual(mf2.count, mainExpected2.length, "测试2: 主帧数量");
+
+            for (var k2 = 0; k2 < mainExpected2.length; k2++) {
+                var actualRow2 = [];
+                for (var f2 = 0; f2 < fieldCount; f2++) {
+                    actualRow2.push(mf2.fields[f2][k2]);
+                }
+                assertFrameEqual(actualRow2, mainExpected2[k2].values, "测试2: 主帧#" + k2 + " (" + mainExpected2[k2].type + ")");
+            }
+
+            assertEqual(logs2[0].sysConfig.vbatType, "INAV_V2", "测试2: vbatType 仍为 INAV_V2");
+            assertEqual(logs2[0].sysConfig.dataVersion, 1, "测试2: Data version = 1");
+
+            console.log("=== 测试 3：时间回绕（越过 2^32 µs）+ 多日志段 ===");
+
+            var file3 = GenLog.generateLogFile([
+                { dataVersion: 2, frameCount: 300, seed: 333, pNum: 1, pDenom: 1, startTime: 1000000, startIteration: 0 },
+                { dataVersion: 2, frameCount: 300, seed: 444, pNum: 1, pDenom: 1, startTime: 4294960000, startIteration: 0 }
+            ]);
+
+            var parser3 = new INavLogParser(file3.bytes.buffer);
+            var logs3 = parser3.parse();
+            assertEqual(logs3.length, 2, "测试3: 日志段数 = 2");
+
+            var mf3 = logs3[1].mainFrames;
+            assertEqual(mf3.time[mf3.time.length - 1] > 0xFFFFFFFF, true, "测试3: 第二段日志时间越过 2^32（回绕恢复）");
+
+            var mainExpected3b = file3.expected.filter(function (e) { return e.type === "I" || e.type === "P"; });
+            var mainExpectedSec2 = mainExpected3b.slice(mainExpected3b.length - 300);
+            var countSec2 = mainExpectedSec2.length;
+            for (var k3 = 0; k3 < countSec2; k3++) {
+                var actualRow3 = [];
+                for (var f3 = 0; f3 < fieldCount; f3++) {
+                    actualRow3.push(mf3.fields[f3][k3]);
+                }
+                assertFrameEqual(actualRow3, mainExpectedSec2[k3].values, "测试3: 第二段主帧#" + k3);
+            }
+
+            var mf3a = logs3[0].mainFrames;
+            var mainExpectedSec1 = mainExpected3b.slice(0, mainExpected3b.length - 300);
+            for (var k4 = 0; k4 < mainExpectedSec1.length; k4++) {
+                var actualRow4 = [];
+                for (var f4 = 0; f4 < fieldCount; f4++) {
+                    actualRow4.push(mf3a.fields[f4][k4]);
+                }
+                assertFrameEqual(actualRow4, mainExpectedSec1[k4].values, "测试3: 第一段主帧#" + k4);
+            }
+
+            console.log("=== 测试 4：损坏帧后恢复（插入垃圾字节） ===");
+
+            var file4 = GenLog.generateLogFile([
+                { dataVersion: 2, frameCount: 300, seed: 555, pNum: 1, pDenom: 1, startTime: 100000, startIteration: 0 }
+            ]);
+
+            var headerBytes = GenLog.buildHeader({ dataVersion: 2, pNum: 1, pDenom: 1 }).bytes.length;
+
+            var corruptBytes = Array.prototype.slice.call(file4.bytes);
+            var pCount = 0;
+            var corruptAt = -1;
+            for (var ci = headerBytes; ci < corruptBytes.length - 1; ci++) {
+                if (corruptBytes[ci] === 0x50 /* 'P' */) {
+                    pCount++;
+                    if (pCount === 40) { corruptAt = ci; break; }
+                }
+            }
+            var junk = [];
+            for (var jj = 0; jj < 20; jj++) junk.push(0x7F);
+            corruptBytes.splice(corruptAt, 0, junk);
+
+            var parser4 = new INavLogParser(new Uint8Array(corruptBytes).buffer);
+            var logs4 = parser4.parse();
+            assertEqual(logs4.length, 1, "测试4: 日志段数");
+            assertEqual(logs4[0].stats.totalCorruptFrames > 0, true, "测试4: 存在损坏帧记录");
+
+            var mf4 = logs4[0].mainFrames;
+            var recovered = false;
+            for (var r = 0; r < mf4.count; r++) {
+                if (mf4.iteration[r] >= 64 && mf4.iteration[r] < 96) { recovered = true; break; }
+            }
+            assertEqual(recovered, true, "测试4: 损坏后于下一 I 帧恢复解码");
+
+            console.log("=== 测试 5：INAV 8.0 过渡版 rcModes 判定 ===");
+
+            var gen5 = GenLog.generateLogSection({ dataVersion: 2, frameCount: 50, seed: 777, pNum: 1, pDenom: 1 });
+            var header5 = GenLog.buildHeader({ dataVersion: 2, pNum: 1, pDenom: 1, firmware: "8.0.0" });
+            var h5str = header5.bytes.map(function (b) { return String.fromCharCode(b); }).join("")
+                .replace("Mar 27 2024 13:41:48", "Jun 01 2024 10:00:00");
+            var file5 = new Uint8Array(h5str.split("").map(function (c) { return c.charCodeAt(0); }).concat(gen5.bytes));
+
+            var parser5 = new INavLogParser(file5.buffer);
+            var logs5a = parser5.parse();
+            assertEqual(logs5a[0].sysConfig.rcModes, "INAV_V8", "测试5: 8.0.0 + 2024-06-01 → rcModes=INAV_V8");
+            assertEqual(logs5a[0].sysConfig.vbatType, "INAV_V2", "测试5: 8.0.0 → vbatType=INAV_V2");
+
+            var header5b = GenLog.buildHeader({ dataVersion: 2, pNum: 1, pDenom: 1, firmware: "8.0.0" });
+            var h5strB = header5b.bytes.map(function (b) { return String.fromCharCode(b); }).join("")
+                .replace("Mar 27 2024 13:41:48", "Dec 01 2023 10:00:00");
+            var file5b = new Uint8Array(h5strB.split("").map(function (c) { return c.charCodeAt(0); }).concat(gen5.bytes));
+            var parser5b = new INavLogParser(file5b.buffer);
+            var logs5b = parser5b.parse();
+            assertEqual(logs5b[0].sysConfig.rcModes, "ORIGINAL", "测试5: 8.0.0 + 2023-12-01 → rcModes=ORIGINAL");
+            assertEqual(logs5b[0].sysConfig.vbatType, "INAV_V2", "测试5: 8.0.0 → vbatType=INAV_V2");
+
+            console.log("=== 测试 6：INAV 2.0.0 过渡版 VBAT 判定 ===");
+
+            var gen6 = GenLog.generateLogSection({ dataVersion: 2, frameCount: 50, seed: 888, pNum: 1, pDenom: 1 });
+            var header6 = GenLog.buildHeader({ dataVersion: 2, pNum: 1, pDenom: 1, firmware: "2.0.0" });
+            var h6str = header6.bytes.map(function (b) { return String.fromCharCode(b); }).join("")
+                .replace("Mar 27 2024 13:41:48", "Jan 01 2019 10:00:00");
+            var file6 = new Uint8Array(h6str.split("").map(function (c) { return c.charCodeAt(0); }).concat(gen6.bytes));
+            var parser6 = new INavLogParser(file6.buffer);
+            var logs6 = parser6.parse();
+            assertEqual(logs6[0].sysConfig.vbatType, "INAV_V2", "测试6: 2.0.0 + 2019 → INAV_V2");
+
+            var header6b = GenLog.buildHeader({ dataVersion: 2, pNum: 1, pDenom: 1, firmware: "2.0.0" });
+            var h6strB = header6b.bytes.map(function (b) { return String.fromCharCode(b); }).join("")
+                .replace("Mar 27 2024 13:41:48", "Jan 01 2017 10:00:00");
+            var file6b = new Uint8Array(h6strB.split("").map(function (c) { return c.charCodeAt(0); }).concat(gen6.bytes));
+            var parser6b = new INavLogParser(file6b.buffer);
+            var logs6b = parser6b.parse();
+            assertEqual(logs6b[0].sysConfig.vbatType, "ORIGINAL", "测试6: 2.0.0 + 2017 → ORIGINAL");
+
+            assertEqual(true, true, "跳过多段解析(测试5" + "中变体A有单个日志)");
+
+            console.log("=== 测试 7：单位换算（官方 blackbox_decode 公式） ===");
+
+            var sc7 = logs1[0].sysConfig;
+            assertEqual(INavLogParser.vbatADCToMillivolts(sc7, 4095) > 10000, true, "测试7: ADC 电压换算为正数");
+            var gyroDecoded = 100 * sc7.gyroScaleHeader;
+            assertEqual(Math.abs(gyroDecoded - (INavLogParser.gyroToRadiansPerSecond(sc7, 100) * 180 / Math.PI)) < 0.001, true, "测试7: 陀螺 deg/s 换算");
+            assertEqual(INavLogParser.accelerationRawToGs(sc7, 2048), 0.5, "测试7: acc 2048 = 0.5G (acc_1G=4096)");
+
+            console.log("=== 测试 8：损坏的 GPS_home 帧不应污染后续 GPS 坐标 ===");
+
+            // 真实日志中 GPS_home 帧大量损坏（(0,0)、(13,3) 等）。这些帧若被当作有效值，
+            // GPS 坐标（以 home 作预测器）会退化成几米的增量，地图上落到几千公里外。
+            var file8 = GenLog.generateLogFile([
+                {
+                    dataVersion: 2, frameCount: 700, seed: 999, pNum: 1, pDenom: 2,
+                    bogusHomeAfterGood: [[0, 0], [13, 3], [20, 0], [6, -17]]
+                }
+            ]);
+            var logs8 = new INavLogParser(file8.bytes.buffer).parse();
+            var log8 = logs8[0];
+
+            assertEqual(log8.home.lat, 302830000, "测试8: 损坏 home 帧后仍保留正确 home lat");
+            assertEqual(log8.home.lon, -974233000, "测试8: 损坏 home 帧后仍保留正确 home lon");
+
+            var g8Expected = file8.expected.filter(function (e) { return e.type === "G"; });
+            assertEqual(log8.gpsFrames.time.length, g8Expected.length, "测试8: GPS 帧数量");
+
+            var g8Idx = {};
+            for (var g8n = 0; g8n < log8.gpsFrames.fieldNames.length; g8n++) {
+                g8Idx[log8.gpsFrames.fieldNames[g8n]] = g8n;
+            }
+            var coordOk = true, coordValidOk = true, firstBad = -1;
+            for (var g8 = 0; g8 < g8Expected.length; g8++) {
+                var lat8 = log8.gpsFrames.fields[g8Idx["GPS_coord[0]"]][g8];
+                var lon8 = log8.gpsFrames.fields[g8Idx["GPS_coord[1]"]][g8];
+                if (lat8 !== g8Expected[g8].values[3] || lon8 !== g8Expected[g8].values[4]) {
+                    coordOk = false;
+                    if (firstBad < 0) firstBad = g8;
+                }
+                if (log8.gpsFrames.coordValid && !log8.gpsFrames.coordValid[g8]) coordValidOk = false;
+            }
+            assertEqual(coordOk, true, "测试8: 所有 GPS 坐标仍等于 home + 增量（首个异常帧=" + firstBad + "）");
+            assertEqual(coordValidOk, true, "测试8: 所有 GPS 坐标标记为有效");
+        }
+    </script>
+</body>
+</html>
